@@ -1,5 +1,7 @@
 # Ctrl+Tab Back for Safari
 
+![Ctrl+Tab Back switcher in Safari](screenshot.png)
+
 Press **⌃⇥** in Safari to jump back to the tab you were on before. Keep holding ⌃ and press ⇥ again to go further back, up to **5 tabs**. Let go of ⌃ to switch.
 
 | Key | Action |
