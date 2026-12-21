@@ -1,0 +1,58 @@
+# Ctrl+Tab Back for Safari
+
+Press **⌃⇥** in Safari to jump back to the tab you were on before. Keep holding ⌃ and press ⇥ again to go further back, up to **5 tabs**. Let go of ⌃ to switch.
+
+| Key | Action |
+| --- | --- |
+| ⌃⇥ (tap) | Switch straight to the previous tab, with no panel |
+| ⌃ held + ⇥ / ⌃⇧⇥ | Move forward or back through the list |
+| ↑ ↓ or j k | Move through the list (j down, k up) |
+| ↵ or releasing ⌃ | Open the selected tab |
+| esc | Close the panel without switching |
+| Mouse | Hover to select, click to open |
+
+## How it works
+
+```
+Safari ──tabs.onActivated──▶ background.js ──sendNativeMessage──▶ Extension handler (sandboxed)
+                                   ▲                                   │ writes mru.json to the App Group
+                                   │ connectNative port                 │ notify_post
+                                   │                                   ▼
+           SFSafariApplication.dispatchMessage("activate") ◀── Ctrl+Tab Back.app (menu bar)
+                                                                CGEventTap ⌃⇥ · NSPanel UI
+```
+
+- **Native hotkey.** A session event tap takes ⌃⇥ only while Safari is the frontmost app. Everywhere else your keys go through untouched. Because the app catches the key itself, the shortcut also works on the Start Page and while the address bar has focus, where page scripts can't run.
+- **Native UI.** The panel is a borderless, non-activating `NSPanel`, so Safari keeps focus. It uses HUD vibrancy and draws everything in one `draw(_:)` pass, with no SwiftUI, Auto Layout or WebView.
+- **Instant.** The tab list is pushed to the app ahead of time (a JSON file of about 1 KB). Favicons are fetched in the background, scaled to 64 px and cached on disk. A quick ⌃⇥ tap switches tabs without drawing anything.
+- **Small.** The app is about 380 KB (arm64) and the extension script is about 3 KB. Nothing runs inside your web pages.
+
+## Build
+
+You need Xcode or the Command Line Tools on macOS 13 or later. There is no Xcode project: `scripts/build.sh` compiles with `swiftc`, assembles the bundle and signs it.
+
+```sh
+make            # build → build/Ctrl+Tab Back.app (incremental)
+make run        # build, install to ~/Applications, register, launch
+make watch      # rebuild, reinstall and relaunch whenever a source changes (brew install fswatch)
+make universal  # arm64 + x86_64
+make zip        # universal build zipped for distribution
+make debug
+make clean
+```
+
+Signing is picked up automatically. The script uses a *Developer ID Application* certificate if you have one, then *Apple Development*, then ad-hoc. The team ID is read from the certificate and becomes the App Group prefix (`<TEAM>.app.ctrltabback`). You can override this with `SIGN_IDENTITY=… TEAM_ID=…`.
+
+**CI.** `.github/workflows/build.yml` builds a universal zip on every push and pull request, uploads it as an artifact, and publishes a GitHub Release when you push a `v*` tag. To sign in CI, add `MACOS_CERT_P12` (base64) and `MACOS_CERT_PASSWORD` as repository secrets. Without them the CI build is ad-hoc signed.
+
+## First run
+
+1. Run `make run`. A ↩︎ icon appears in the menu bar.
+2. Allow **Accessibility** when macOS asks. The event tap needs it. You can also open it from the menu: *Grant Accessibility Access…*
+3. In Safari, go to **Settings → Extensions**, turn on **Ctrl+Tab Back**, and set website access to **Allow on Every Website**. Safari only shares tab titles and URLs with extensions that have this access. The extension never injects anything into pages.
+4. Optional: in the menu, turn on **Launch at Login**.
+
+Notes:
+- Builds signed ad-hoc (no certificate) only load in Safari if you turn on *Develop → Developer Settings → Allow unsigned extensions*. Safari resets that setting every time it quits.
+- Signing with the same certificate each time keeps the Accessibility permission across rebuilds. With ad-hoc signing, macOS asks for it again after every rebuild.
+- This app takes over Safari's built-in ⌃⇥ (*Show Next Tab*). ⌘⇧] still works for that.

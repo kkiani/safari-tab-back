@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "Ctrl+Tab Back",
+  "description": "Jump back to your recently viewed Safari tabs with Ctrl+Tab.",
+  "version": "@VERSION@",
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "permissions": ["tabs", "nativeMessaging", "<all_urls>"]
+}
