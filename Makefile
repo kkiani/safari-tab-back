@@ -5,7 +5,7 @@ VERSION  := $(shell cat VERSION)
 SOURCES  := $(wildcard App/* Extension/* Extension/Resources/*) scripts/build.sh VERSION
 LSREG    := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-.PHONY: all build debug universal install run dev zip watch clean
+.PHONY: all build test debug universal install run dev zip watch clean
 
 all: build
 
@@ -14,6 +14,10 @@ build: $(STAMP)
 $(STAMP): $(SOURCES)
 	@scripts/build.sh
 	@touch $@
+
+## Extension logic against a fake (and deliberately misbehaving) Safari. Needs Node 20+.
+test:
+	@node --test tests/
 
 debug:
 	@CONFIG=debug scripts/build.sh

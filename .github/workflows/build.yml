@@ -17,6 +17,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test extension logic
+        run: make test
+
       - name: Import signing certificate (optional)
         if: env.HAS_CERT == 'true'
         env:

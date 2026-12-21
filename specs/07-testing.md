@@ -17,6 +17,24 @@
 13. Favicons appear once fetched. Until then, a letter tile with a stable colour is shown.
 14. Granting Accessibility while the app is running starts the shortcut without a relaunch.
 
+## Automated tests (`make test`)
+
+`tests/background.test.mjs` uses `node:test` with no dependencies. It loads the real `background.js` into a `vm` context with a fake `browser` object that keeps its own tabs, windows, focus and storage, fires events, and records every `mru` payload. Quirks can be turned on: `noActivatedOnNewTab`, `noCreated`, `getFails`. Copy payloads out of the vm through JSON before asserting (arrays from another context fail `deepStrictEqual`). Wait about 60 ms after each action for the 25 ms debounce.
+
+Required cases:
+1. Startup orders tabs by `lastAccessed`, with the active tab first.
+2. A ⌘T tab appears after navigating, with all three quirks on.
+3. A ⌘T Start Page tab appears even before navigating.
+4. Title and URL changes are sent.
+5. History is per window; the front window leads; switching focus back and forth keeps each window's order.
+6. At most 6 tabs per window.
+7. Closed tabs disappear.
+8. Private tabs are never sent.
+9. An `activate` command switches the tab; a replayed `seq` is ignored.
+10. A saved order is restored, except entries whose tab ID now belongs to a different URL.
+
+Cases 2, 3 and 10 must **fail** against an event-only implementation. Check that once, so you know the tests can catch the bug.
+
 ## Offline render check
 
 Build a small separate program that compiles `SwitcherPanel.swift`, `TabStore.swift` and `FaviconCache.swift` with a stub `Config`. It fills `SwitcherView` with sample tabs (include one right-to-left title and one very long URL), places it on a grey layer with corner radius 24, and saves a PNG with `bitmapImageRepForCachingDisplay` + `cacheDisplay`. Compare the PNG with the reference screenshot. Glass doesn't render off-screen; that's expected.
@@ -33,6 +51,7 @@ Build a small separate program that compiles `SwitcherPanel.swift`, `TabStore.sw
 
 ## Known pitfalls
 
+- Safari may not fire `tabs.onActivated` for ⌘T tabs, and `tabs.get` can fail on the Start Page. Never build the list from events alone (see 03).
 - `SFSafariApplication.dispatchMessage` → `connectNative` delivered nothing in testing (see 02-architecture). Don't use it.
 - In Swift, `notify_post` / `notify_register_dispatch` need `import notify`.
 - Without "Allow on Every Website" access, Safari leaves `title`/`url` empty. The panel then shows "Untitled" rows.

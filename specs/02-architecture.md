@@ -36,8 +36,8 @@ One app bundle containing three parts:
 ## Data flow
 
 **Keeping the list fresh (extension → app):**
-1. A tab event fires. The script reorders its in-memory list and schedules a flush 25 ms later (debounced).
-2. Flush: `sendNativeMessage({type:"mru", tabs:[…]})`.
+1. A tab event fires. The script adjusts its order and schedules a flush 25 ms later (debounced).
+2. Flush: re-read every tab from Safari, reconcile the order against them (drop closed tabs, put each window's active tab at the top of its history, front window first), then `sendNativeMessage({type:"mru", tabs:[…]})` built from that live data.
 3. The handler writes `mru.json` atomically into the App Group folder, then calls `notify_post("app.ctrltabback.mru")`.
 4. The app's `notify_register_dispatch` callback reloads `mru.json` (only if the bytes changed) and starts fetching favicons in the background.
 5. When ⌃⇥ is pressed, the app reads `mru.json` again (same "only if changed" check) so the list is always current.
@@ -96,6 +96,11 @@ Messages from the script to the handler (`browser.runtime.sendNativeMessage(APP_
 ### Why the extension and the app share files plus notifications
 - The handler is sandboxed. The App Group folder is the approved way for two processes from the same developer team to share data. Darwin notifications carry no data but are allowed in the sandbox, so they're used as the "something changed" signal, with the data in files.
 - Files are written atomically (write to a temp file, then rename), so the reader never sees half a file.
+
+### Why the extension reconciles instead of trusting events
+- Safari's tab events are incomplete: a ⌘T tab may never get `onActivated`, and `tabs.get` fails on the Start Page. An event-driven list that caches tab details stays wrong after one missed event. That's the first version's bug: a new ⌘T tab was missing until you clicked away and back.
+- So the script keeps only the view order and rebuilds everything else from `tabs.query` on each (debounced) change, enforcing "each window's active tab leads its history". Any event, even an unrelated one, corrects the list. It costs one `tabs.query` per flush, which takes milliseconds even with hundreds of tabs.
+- The rule is enforced by automated tests that run the real script against a fake Safari with these quirks turned on (`make test`, also run in CI).
 
 ### Why the list is filtered per window in the app, but capped per window in the extension
 - The extension doesn't know which window will be in front when ⌃⇥ is pressed, so it sends up to 6 tabs **per window** in one global order. The first entry is always the front window's current tab, because focusing a window makes its active tab the newest entry. So the app can filter with one comparison, without needing a separate "focused window" field.

@@ -48,13 +48,14 @@ make run        # build, install to ~/Applications, register, launch
 make watch      # rebuild, reinstall and relaunch whenever a source changes (brew install fswatch)
 make universal  # arm64 + x86_64
 make zip        # universal build zipped for distribution
+make test       # extension logic against a fake, deliberately buggy Safari (Node 20+)
 make debug
 make clean
 ```
 
 Signing is picked up automatically. The script uses a *Developer ID Application* certificate if you have one, then *Apple Development*, then ad-hoc. The team ID is read from the certificate and becomes the App Group prefix (`<TEAM>.app.ctrltabback`). You can override this with `SIGN_IDENTITY=… TEAM_ID=…`.
 
-**CI.** `.github/workflows/build.yml` builds a universal zip on every push and pull request, uploads it as an artifact, and publishes a GitHub Release when you push a `v*` tag. To sign in CI, add `MACOS_CERT_P12` (base64) and `MACOS_CERT_PASSWORD` as repository secrets. Without them the CI build is ad-hoc signed.
+**CI.** `.github/workflows/build.yml` runs the tests and builds a universal zip on every push and pull request, uploads it as an artifact, and publishes a GitHub Release when you push a `v*` tag. To sign in CI, add `MACOS_CERT_P12` (base64) and `MACOS_CERT_PASSWORD` as repository secrets. Without them the CI build is ad-hoc signed.
 
 ## First run
 

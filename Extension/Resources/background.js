@@ -1,102 +1,117 @@
 "use strict";
 
 // Tracks most-recently-used tab order and mirrors it to the native app.
-// The native app owns the Ctrl+Tab hotkey and UI; this script only keeps
-// the list fresh and activates a tab when the app asks it to.
+//
+// Design: events are only hints. The script remembers nothing but the ORDER in
+// which tab ids were viewed; every flush re-reads the real tabs from Safari and
+// reconciles against them, so a missed or failed event (Safari doesn't always
+// fire onActivated for ⌘T tabs, tabs.get can fail on the Start Page) heals on
+// the very next event instead of leaving the list wrong.
 
 const APP_ID = "app.ctrltabback.CtrlTabBack"; // ignored by Safari, required by the API
 const KEEP = 64; // ids remembered across all windows
 const SEND = 6;  // per window: current tab + 5 back
 
-const order = [];          // tab ids, most recent first
-const meta = new Map();    // id -> { id, windowId, title, url, favIconUrl }
+let order = [];  // tab ids, most recent first
 let timer = 0;
-
-const pick = (t) => ({
-  id: t.id,
-  windowId: t.windowId,
-  title: t.title || "",
-  url: t.url || "",
-  favIconUrl: t.favIconUrl || "",
-});
+let flushing = false;
+let again = false;
 
 function front(id) {
+  if (id == null) return;
   const i = order.indexOf(id);
   if (i === 0) return;
   if (i > 0) order.splice(i, 1);
   order.unshift(id);
-  while (order.length > KEEP) meta.delete(order.pop());
+  if (order.length > KEEP) order.length = KEEP;
 }
 
 function forget(id) {
   const i = order.indexOf(id);
   if (i >= 0) order.splice(i, 1);
-  meta.delete(id);
 }
 
-function store(tab) {
-  if (!tab || tab.id == null || tab.incognito) return false;
-  meta.set(tab.id, pick(tab));
-  return true;
-}
-
-function push() {
+function schedule() {
   clearTimeout(timer);
   timer = setTimeout(flush, 25);
 }
 
-// Global MRU order, capped per window. The first entry is the focused window's
-// current tab, so the app keeps only entries sharing its windowId.
-function flush() {
-  const tabs = [];
-  const perWindow = new Map();
-  for (const id of order) {
-    const m = meta.get(id);
-    if (!m) continue;
-    const n = perWindow.get(m.windowId) || 0;
-    if (n === SEND) continue;
-    perWindow.set(m.windowId, n + 1);
-    tabs.push(m);
+async function flush() {
+  if (flushing) { again = true; return; }
+  flushing = true;
+  try {
+    const [all, focused] = await Promise.all([
+      browser.tabs.query({}),
+      browser.tabs.query({ active: true, lastFocusedWindow: true }),
+    ]);
+    const live = new Map();
+    for (const t of all) if (t.id != null && !t.incognito) live.set(t.id, t);
+
+    // 1. Drop closed (or now-private) tabs.
+    order = order.filter((id) => live.has(id));
+
+    // 2. Every window's active tab must lead that window's history.
+    for (const t of live.values()) {
+      if (!t.active) continue;
+      const lead = order.find((id) => live.get(id).windowId === t.windowId);
+      if (lead !== t.id) front(t.id);
+    }
+
+    // 3. The front window's active tab is the global head (the app filters by its windowId).
+    const head = focused[0];
+    if (head && live.has(head.id)) front(head.id);
+
+    // 4. Build the payload from live data, capped per window.
+    const tabs = [];
+    const perWindow = new Map();
+    for (const id of order) {
+      const t = live.get(id);
+      const n = perWindow.get(t.windowId) || 0;
+      if (n === SEND) continue;
+      perWindow.set(t.windowId, n + 1);
+      tabs.push({ id: t.id, windowId: t.windowId, title: t.title || "", url: t.url || "", favIconUrl: t.favIconUrl || "" });
+    }
+
+    browser.runtime.sendNativeMessage(APP_ID, { type: "mru", tabs }).catch(() => {});
+    // Saved with URLs so a restart that reuses tab ids can't restore the wrong tabs.
+    const saved = order.map((id) => [id, live.get(id).url || ""]);
+    browser.storage.local.set({ order: saved }).catch(() => {});
+  } catch (e) {
+    dlog("flush failed: " + e);
+  } finally {
+    flushing = false;
+    if (again) { again = false; schedule(); }
   }
-  browser.runtime.sendNativeMessage(APP_ID, { type: "mru", tabs }).catch(() => {});
 }
 
 function activate(tabId) {
   front(tabId);
-  push();
-  browser.tabs.update(tabId, { active: true }).catch((e) => { dlog("activate " + tabId + " failed: " + e); forget(tabId); push(); });
+  schedule();
+  browser.tabs.update(tabId, { active: true }).catch((e) => {
+    dlog("activate " + tabId + " failed: " + e);
+    forget(tabId);
+    schedule();
+  });
 }
 
-// --- tab events -----------------------------------------------------------
+// --- events: hints that something changed --------------------------------
 
-browser.tabs.onActivated.addListener(({ tabId }) => {
-  front(tabId);
-  browser.tabs.get(tabId).then((t) => { if (store(t)) push(); else { forget(tabId); push(); } }, () => {});
-  push();
+browser.tabs.onActivated.addListener(({ tabId }) => { front(tabId); schedule(); });
+browser.tabs.onCreated.addListener((t) => { if (t.active) front(t.id); schedule(); });
+browser.tabs.onUpdated.addListener((id, change, t) => {
+  if (change.url !== undefined || change.title !== undefined || change.favIconUrl !== undefined ||
+      change.status !== undefined || (t && t.active)) schedule();
 });
-
-browser.tabs.onUpdated.addListener((id, change, tab) => {
-  if (!meta.has(id)) return;
-  if (change.title !== undefined || change.url !== undefined || change.favIconUrl !== undefined) {
-    if (tab) store(tab);
-    push();
-  }
+browser.tabs.onRemoved.addListener((id) => { forget(id); schedule(); });
+browser.tabs.onReplaced.addListener((added, removed) => {
+  const i = order.indexOf(removed);
+  if (i >= 0) order[i] = added;
+  schedule();
 });
-
-browser.tabs.onRemoved.addListener((id) => { forget(id); push(); });
-
-// A tab dragged to another window joins that window's history.
-browser.tabs.onAttached.addListener((id, { newWindowId }) => {
-  const m = meta.get(id);
-  if (m) { m.windowId = newWindowId; push(); }
-});
-
-browser.windows.onFocusChanged.addListener((wid) => {
-  if (wid === browser.windows.WINDOW_ID_NONE) return;
-  browser.tabs.query({ active: true, windowId: wid }).then(([t]) => {
-    if (store(t)) { front(t.id); push(); }
-  }, () => {});
-});
+browser.tabs.onAttached.addListener(schedule);
+browser.tabs.onDetached.addListener(schedule);
+browser.windows.onFocusChanged.addListener((wid) => { if (wid !== browser.windows.WINDOW_ID_NONE) schedule(); });
+browser.windows.onRemoved.addListener(schedule);
 
 // --- commands from the native app ------------------------------------------
 // Long-poll: the handler holds each "wait" request open and answers the
@@ -126,16 +141,25 @@ async function poll() {
 }
 
 // --- startup --------------------------------------------------------------
+// Restore the saved order (survives Safari reloading the extension), then let
+// Safari's lastAccessed fill in anything we never saw. flush() drops dead ids.
 
 (async () => {
   try {
+    const saved = await browser.storage.local.get("order").catch(() => ({}));
     const tabs = await browser.tabs.query({});
-    const cur = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-    tabs.sort((a, b) => (a.lastAccessed || 0) - (b.lastAccessed || 0));
-    for (const t of tabs.slice(-KEEP)) if (store(t)) front(t.id);
-    if (cur[0] && store(cur[0])) front(cur[0].id);
-    push();
+    const urlOf = new Map(tabs.map((t) => [t.id, t.url || ""]));
+    const restored = (Array.isArray(saved.order) ? saved.order : [])
+      .filter((e) => Array.isArray(e) && urlOf.get(e[0]) === e[1])
+      .map((e) => e[0]);
+    const seen = new Set(restored);
+    const rest = tabs
+      .filter((t) => !seen.has(t.id) && t.lastAccessed)
+      .sort((a, b) => b.lastAccessed - a.lastAccessed)
+      .map((t) => t.id);
+    order = restored.concat(rest).slice(0, KEEP);
   } catch (_) {}
+  await flush();
   dlog("background started, " + order.length + " tabs");
   poll();
 })();
