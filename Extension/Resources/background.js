@@ -5,8 +5,8 @@
 // the list fresh and activates a tab when the app asks it to.
 
 const APP_ID = "app.ctrltabback.CtrlTabBack"; // ignored by Safari, required by the API
-const KEEP = 16; // ids remembered (so closing tabs still leaves 5 to go back to)
-const SEND = 6;  // current tab + 5 back
+const KEEP = 64; // ids remembered across all windows
+const SEND = 6;  // per window: current tab + 5 back
 
 const order = [];          // tab ids, most recent first
 const meta = new Map();    // id -> { id, windowId, title, url, favIconUrl }
@@ -45,22 +45,26 @@ function push() {
   timer = setTimeout(flush, 25);
 }
 
+// Global MRU order, capped per window. The first entry is the focused window's
+// current tab, so the app keeps only entries sharing its windowId.
 function flush() {
   const tabs = [];
+  const perWindow = new Map();
   for (const id of order) {
     const m = meta.get(id);
-    if (m) tabs.push(m);
-    if (tabs.length === SEND) break;
+    if (!m) continue;
+    const n = perWindow.get(m.windowId) || 0;
+    if (n === SEND) continue;
+    perWindow.set(m.windowId, n + 1);
+    tabs.push(m);
   }
   browser.runtime.sendNativeMessage(APP_ID, { type: "mru", tabs }).catch(() => {});
 }
 
-function activate(tabId, windowId) {
+function activate(tabId) {
   front(tabId);
   push();
-  const jobs = [browser.tabs.update(tabId, { active: true })];
-  if (windowId != null) jobs.push(browser.windows.update(windowId, { focused: true }));
-  Promise.all(jobs).catch((e) => { dlog("activate " + tabId + " failed: " + e); forget(tabId); push(); });
+  browser.tabs.update(tabId, { active: true }).catch((e) => { dlog("activate " + tabId + " failed: " + e); forget(tabId); push(); });
 }
 
 // --- tab events -----------------------------------------------------------
@@ -80,6 +84,12 @@ browser.tabs.onUpdated.addListener((id, change, tab) => {
 });
 
 browser.tabs.onRemoved.addListener((id) => { forget(id); push(); });
+
+// A tab dragged to another window joins that window's history.
+browser.tabs.onAttached.addListener((id, { newWindowId }) => {
+  const m = meta.get(id);
+  if (m) { m.windowId = newWindowId; push(); }
+});
 
 browser.windows.onFocusChanged.addListener((wid) => {
   if (wid === browser.windows.WINDOW_ID_NONE) return;
@@ -110,7 +120,7 @@ async function poll() {
     }
     if (cmd && cmd.type === "activate" && cmd.seq > lastSeq) {
       lastSeq = cmd.seq;
-      activate(Number(cmd.tabId), cmd.windowId == null ? undefined : Number(cmd.windowId));
+      activate(Number(cmd.tabId));
     }
   }
 }

@@ -23,7 +23,9 @@ final class Switcher {
 
     func begin(reverse: Bool) -> Bool {
         store.reload()
-        items = Array(store.tabs.prefix(Config.maxRows))
+        // Stay inside the front Safari window: the MRU head is its current tab.
+        guard let current = store.tabs.first else { return false }
+        items = Array(store.tabs.lazy.filter { $0.windowId == current.windowId }.prefix(Config.maxRows))
         guard items.count >= 2 else { return false }
         active = true
         selection = reverse ? items.count - 1 : 1
