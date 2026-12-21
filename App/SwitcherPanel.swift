@@ -30,13 +30,19 @@ final class SwitcherPanel: NSPanel {
 
         let container = NSView()
         container.wantsLayer = true
+        #if compiler(>=6.2) // macOS 26 SDK (Xcode 26+) has Liquid Glass
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = Metrics.corner
             glass.tintColor = NSColor(white: 0.42, alpha: 0.45)
             glass.contentView = container
             contentView = glass
-        } else {
+            list.autoresizingMask = [.width, .height]
+            container.addSubview(list)
+            return
+        }
+        #endif
+        do {
             let fx = NSVisualEffectView()
             fx.material = .hudWindow
             fx.blendingMode = .behindWindow

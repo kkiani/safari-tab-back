@@ -46,16 +46,17 @@ rm -rf "$BUILD/obj" && mkdir -p "$BUILD/obj"
 
 compile() { # name out-binary extra-flags... -- sources...
   local name="$1"; shift
-  local flags=() srcs=() slices=()
+  local flags=() srcs=() slices=() pids=()
   while [[ "$1" != "--" ]]; do flags+=("$1"); shift; done; shift
   srcs=("$@")
   for arch in "${ARCHS[@]}"; do
     local out="$BUILD/obj/$name-$arch"
     xcrun swiftc "${OPT[@]}" -swift-version 5 -sdk "$SDK" -target "$arch-apple-macos$MIN_OS" \
       -module-name "$name" "${flags[@]}" -o "$out" "${srcs[@]}" &
+    pids+=($!)
     slices+=("$out")
   done
-  wait
+  for pid in "${pids[@]}"; do wait "$pid" || { echo "✗ $name failed to compile" >&2; exit 1; }; done
   lipo -create "${slices[@]}" -output "$BUILD/obj/$name"
 }
 
