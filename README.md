@@ -2,7 +2,7 @@
 
 ![Ctrl+Tab Back switcher in Safari](screenshot.png)
 
-Press **⌃⇥** in Safari to jump back to the tab you were on before. Keep holding ⌃ and press ⇥ again to go further back, up to **5 tabs**. Let go of ⌃ to switch.
+Press **⌃⇥** in Safari to jump back to the tab you were on before, within the current window. Keep holding ⌃ and press ⇥ again to go further back, up to **5 tabs**. Let go of ⌃ to switch.
 
 | Key | Action |
 | --- | --- |
@@ -13,21 +13,30 @@ Press **⌃⇥** in Safari to jump back to the tab you were on before. Keep hold
 | esc | Close the panel without switching |
 | Mouse | Hover to select, click to open |
 
+## Don't want to run this code? Rebuild it yourself
+
+You don't have to trust this code or its build script to use the idea. The [`specs/`](specs/) folder describes the whole app in plain language: behaviour, architecture and the reasons behind each decision, the UI down to exact sizes and colours, the build and the tests.
+
+If you're not comfortable building this code on your machine, give the specs to an AI assistant you trust and have it reimplement the app from scratch. Then review what it wrote and build that. [`specs/README.md`](specs/README.md) includes a ready-made prompt to start from.
+
 ## How it works
 
+The full design, including the decisions behind it, is in [`specs/02-architecture.md`](specs/02-architecture.md).
+
 ```
-Safari ──tabs.onActivated──▶ background.js ──sendNativeMessage──▶ Extension handler (sandboxed)
-                                   ▲                                   │ writes mru.json to the App Group
-                                   │ connectNative port                 │ notify_post
-                                   │                                   ▼
-           SFSafariApplication.dispatchMessage("activate") ◀── Ctrl+Tab Back.app (menu bar)
-                                                                CGEventTap ⌃⇥ · NSPanel UI
+Safari ──tab events──▶ background.js ──sendNativeMessage {mru}──▶ Extension handler (sandboxed)
+                           ▲      │                                 │ mru.json + notify_post
+                           │      └── sendNativeMessage {wait} ──┐  ▼
+                           │          (held open, long-poll)     │  App Group folder
+           tabs.update ◀───┴──── reply {activate, tabId} ◀───────┘  ▲ cmd.json + notify_post
+                                                                    │
+                                              Ctrl+Tab Back.app (menu bar): CGEventTap ⌃⇥ · NSPanel UI
 ```
 
 - **Native hotkey.** A session event tap takes ⌃⇥ only while Safari is the frontmost app. Everywhere else your keys go through untouched. Because the app catches the key itself, the shortcut also works on the Start Page and while the address bar has focus, where page scripts can't run.
-- **Native UI.** The panel is a borderless, non-activating `NSPanel`, so Safari keeps focus. It uses HUD vibrancy and draws everything in one `draw(_:)` pass, with no SwiftUI, Auto Layout or WebView.
-- **Instant.** The tab list is pushed to the app ahead of time (a JSON file of about 1 KB). Favicons are fetched in the background, scaled to 64 px and cached on disk. A quick ⌃⇥ tap switches tabs without drawing anything.
-- **Small.** The app is about 380 KB (arm64) and the extension script is about 3 KB. Nothing runs inside your web pages.
+- **Native UI.** The panel is a borderless, non-activating `NSPanel`, so Safari keeps focus. It uses Liquid Glass on macOS 26 and later (standard blur on older versions) and draws everything in one `draw(_:)` pass, with no SwiftUI, Auto Layout or WebView.
+- **Instant.** The tab list is pushed to the app ahead of time (a JSON file of about 1 KB). To switch, the app answers a request the extension keeps open, so a switch is one notification and one small file read. Favicons are fetched in the background, scaled to 64 px and cached on disk. A quick ⌃⇥ tap switches tabs without drawing anything.
+- **Small.** The app is about 420 KB (arm64) and the extension script is about 3 KB. Nothing runs inside your web pages.
 
 ## Build
 
