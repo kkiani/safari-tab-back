@@ -18,17 +18,18 @@ One app bundle containing three parts:
           (fire-and-forget)    │ {type:"wait", after}           │ = {type:"activate", seq, tabId}
                                ▼                                │
                  ┌──────────── CtrlTabBackExtension.appex (sandboxed) ───────────┐
-                 │  "mru"  → write mru.json, notify_post(app.ctrltabback.mru)    │
+                 │  "mru"  → write tabs.json + mru.json, notify_post(….mru)      │
                  │  "wait" → hold request; answer on notify(app.ctrltabback.cmd) │
                  │  "log"  → os_log                                             │
                  └──────┬──────────────────────────────────────▲────────────────┘
                         │  ~/Library/Group Containers/<TEAM>.app.ctrltabback/   │
-                        │     mru.json  (extension → app)                       │
+                        │     mru.json, tabs.json  (extension → app)            │
                         │     cmd.json  (app → extension)                       │
                         ▼                                       │
                  ┌──────────── Ctrl+Tab Back.app (menu bar, not sandboxed) ─────┐
                  │  CGEventTap ⌃⇥ → Switcher state machine → SwitcherPanel      │
-                 │  TabStore (reads mru.json, writes cmd.json + notify_post)     │
+                 │  CGEventTap ⌘O ⌘P → Palette → PalettePanel                   │
+                 │  TabStore (reads mru/tabs.json, writes cmd.json + notify)     │
                  │  FaviconCache (memory → ~/Library/Caches → network)           │
                  └──────────────────────────────────────────────────────────────┘
 ```
@@ -36,8 +37,8 @@ One app bundle containing three parts:
 ## Data flow
 
 **Keeping the list fresh (extension → app):**
-1. A tab event fires. The script reorders its in-memory list and schedules a flush 25 ms later (debounced).
-2. Flush: `sendNativeMessage({type:"mru", tabs:[…]})`.
+1. A tab event fires. The script adjusts its order and schedules a flush 25 ms later (debounced).
+2. Flush: re-read every tab from Safari, reconcile the order against them (drop closed tabs, put each window's active tab at the top of its history, front window first), then `sendNativeMessage({type:"mru", tabs:[…]})` built from that live data.
 3. The handler writes `mru.json` atomically into the App Group folder, then calls `notify_post("app.ctrltabback.mru")`.
 4. The app's `notify_register_dispatch` callback reloads `mru.json` (only if the bytes changed) and starts fetching favicons in the background.
 5. When ⌃⇥ is pressed, the app reads `mru.json` again (same "only if changed" check) so the list is always current.
@@ -60,19 +61,23 @@ One app bundle containing three parts:
 - Tabs in global recent-use order, newest first; **at most 6 per window**.
 - `tabs[0]` is always the front window's current tab. The app shows only the tabs whose `windowId` equals `tabs[0].windowId`.
 
+`tabs.json` (written by the handler just before `mru.json`, read by the app only when ⌘O or ⌘P opens): same shape, but holding **every** non-private tab: visited ones by recency, then unvisited ones by `lastAccessed`. It's a separate file so the ⌃⇥ read stays at about 1 KB.
+
 `cmd.json` (written by the app, read by the handler):
 ```json
 { "type": "activate", "seq": 1766309767895, "ts": 1766309767.895, "tabId": 1953, "windowId": 12 }
 ```
+- Other commands: `{"type":"open", "url", "windowId"}` (new tab), `{"type":"navigate", "url", "tabId", "windowId"}` (load in that tab), both http/https only, and `{"type":"duplicate", "tabId", "windowId"}`.
 - `seq` = Unix time in **milliseconds**, which always increases, even across app restarts.
 - `ts` = Unix time in seconds (a decimal), used for the 2 s freshness check.
 
 Darwin notification names: `app.ctrltabback.mru`, `app.ctrltabback.cmd`.
 
 Messages from the script to the handler (`browser.runtime.sendNativeMessage(APP_ID, msg)`; Safari ignores the `APP_ID` value, but the argument must be present):
+
 | `type` | Fields | Reply |
 | --- | --- | --- |
-| `mru` | `tabs` | `{ok:true}` straight away |
+| `mru` | `tabs`, `all` | `{ok:true}` straight away |
 | `wait` | `after` (int) | a command object, or `{type:"timeout"}` after 25 s |
 | `log` | `text` | `{ok:true}`; the text goes to `os_log` (subsystem `app.ctrltabback`, public) |
 
@@ -97,6 +102,11 @@ Messages from the script to the handler (`browser.runtime.sendNativeMessage(APP_
 - The handler is sandboxed. The App Group folder is the approved way for two processes from the same developer team to share data. Darwin notifications carry no data but are allowed in the sandbox, so they're used as the "something changed" signal, with the data in files.
 - Files are written atomically (write to a temp file, then rename), so the reader never sees half a file.
 
+### Why the extension reconciles instead of trusting events
+- Safari's tab events are incomplete: a ⌘T tab may never get `onActivated`, and `tabs.get` fails on the Start Page. An event-driven list that caches tab details stays wrong after one missed event. That's the first version's bug: a new ⌘T tab was missing until you clicked away and back.
+- So the script keeps only the view order and rebuilds everything else from `tabs.query` on each (debounced) change, enforcing "each window's active tab leads its history". Any event, even an unrelated one, corrects the list. It costs one `tabs.query` per flush, which takes milliseconds even with hundreds of tabs.
+- The rule is enforced by automated tests that run the real script against a fake Safari with these quirks turned on (`make test`, also run in CI).
+
 ### Why the list is filtered per window in the app, but capped per window in the extension
 - The extension doesn't know which window will be in front when ⌃⇥ is pressed, so it sends up to 6 tabs **per window** in one global order. The first entry is always the front window's current tab, because focusing a window makes its active tab the newest entry. So the app can filter with one comparison, without needing a separate "focused window" field.
 
@@ -105,6 +115,15 @@ Messages from the script to the handler (`browser.runtime.sendNativeMessage(APP_
 
 ### Why the panel appears after a 120 ms delay
 - Like ⌘⇥, a quick tap should switch with no visual flicker. If ⌃ is released (or ↵ pressed) within 120 ms, the pending show is cancelled. A second ⇥ shows the panel immediately.
+
+### Why the search panels take the keyboard and the ⌃⇥ panel doesn't
+- Typing needs a real text field: input methods, paste, dead keys, Persian. A `.nonactivatingPanel` with `canBecomeKey = true` receives keys while Safari stays the frontmost app, so the front-app checks keep working. The event tap passes everything through while a search panel is open, except the panel shortcuts and ⌃⇥.
+
+### Why commands are sent as keystrokes
+- Safari's extension API has no private window, sidebar, reopen or print. Sending Safari its own shortcut with `CGEvent.postToPid` needs only the Accessibility access the app already has, whereas AppleScript needs Automation access. The events carry a marker in `eventSourceUserData` so the tap doesn't catch the app's own ⌘P and ⌘O. The limit: a shortcut remapped in System Settings won't work from the list.
+
+### Why bookmarks need Full Disk Access
+- Safari doesn't offer extensions the `bookmarks` API, and macOS protects `~/Library/Safari/Bookmarks.plist`. Reading it is optional: without access, everything else works.
 
 ### Why there's no Xcode project
 - A project file is hard to review and creates noisy diffs. `swiftc` can build both the app and the `.appex` directly (the appex is linked with `-application-extension -e _NSExtensionMain`). A shell script assembles the bundles, fills in the plist values, and signs. This keeps builds reproducible on CI with nothing but the Xcode command-line tools.

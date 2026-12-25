@@ -7,5 +7,5 @@
     "scripts": ["background.js"],
     "persistent": true
   },
-  "permissions": ["tabs", "nativeMessaging", "<all_urls>"]
+  "permissions": ["tabs", "storage", "nativeMessaging", "<all_urls>"]
 }

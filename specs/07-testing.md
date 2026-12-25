@@ -17,9 +17,41 @@
 13. Favicons appear once fetched. Until then, a letter tile with a stable colour is shown.
 14. Granting Accessibility while the app is running starts the shortcut without a relaunch.
 
+15. ⌘O lists every tab of the front window, including never-visited ones. ↵ on an empty query returns to the previous tab.
+16. ⌘O opens with the current URL selected. A typed address, search or bookmark loads in the current tab; the same from ⌘P opens a new tab.
+17. Every ⌘P command works. Print… and Open File… show Safari's dialogs and don't reopen the panel.
+18. With Full Disk Access, both panels find bookmarks from any folder and ⌘P lists Favorites. Without it, both show the "Grant access" row. No lines appear around the panel's corners at any size.
+19. Input methods, paste and Persian text work in the search field. Outside Safari, ⌘O and ⌘P are untouched.
+
+## Automated tests (`make test`, `make test-app`)
+
+`make test-app` compiles `Page`, `PaletteSearch` and `Bookmarks` with `tests/palette/main.swift`: ranking order, accents, Persian letter forms, address detection, search encoding and bookmark parsing.
+
+
+`tests/background.test.mjs` uses `node:test` with no dependencies. It loads the real `background.js` into a `vm` context with a fake `browser` object that keeps its own tabs, windows, focus and storage, fires events, and records every `mru` payload. Quirks can be turned on: `noActivatedOnNewTab`, `noCreated`, `getFails`. Copy payloads out of the vm through JSON before asserting (arrays from another context fail `deepStrictEqual`). Wait about 60 ms after each action for the 25 ms debounce.
+
+Required cases:
+1. Startup orders tabs by `lastAccessed`, with the active tab first.
+2. A ⌘T tab appears after navigating, with all three quirks on.
+3. A ⌘T Start Page tab appears even before navigating.
+4. Title and URL changes are sent.
+5. History is per window; the front window leads; switching focus back and forth keeps each window's order.
+6. At most 6 tabs per window.
+7. Closed tabs disappear.
+8. Private tabs are never sent.
+9. An `activate` command switches the tab; a replayed `seq` is ignored.
+10. A saved order is restored, except entries whose tab ID now belongs to a different URL.
+
+11. `all` holds every non-private tab: visited by recency, then unvisited.
+12. `open` creates a tab in the given window (or another if it's gone) and refuses non-http(s) URLs.
+13. `navigate` loads in the given tab, or a new one if it closed, with the same URL check.
+14. `duplicate` uses `tabs.duplicate`, or opens the same URL when that's missing.
+
+Cases 2, 3 and 10 must **fail** against an event-only implementation. Check that once, so you know the tests can catch the bug.
+
 ## Offline render check
 
-Build a small separate program that compiles `SwitcherPanel.swift`, `TabStore.swift` and `FaviconCache.swift` with a stub `Config`. It fills `SwitcherView` with sample tabs (include one right-to-left title and one very long URL), places it on a grey layer with corner radius 24, and saves a PNG with `bitmapImageRepForCachingDisplay` + `cacheDisplay`. Compare the PNG with the reference screenshot. Glass doesn't render off-screen; that's expected.
+Build a small separate program that compiles `SwitcherPanel.swift`, `PalettePanel.swift`, `Commands.swift`, `Page.swift`, `TabStore.swift` and `FaviconCache.swift` with a stub `Config`. It fills `SwitcherView` with sample tabs (include one right-to-left title and one very long URL), places it on a grey layer with corner radius 24, and saves a PNG with `bitmapImageRepForCachingDisplay` + `cacheDisplay`. Compare the PNG with the reference screenshot. Glass doesn't render off-screen; that's expected.
 
 ## Diagnostics
 
@@ -33,6 +65,7 @@ Build a small separate program that compiles `SwitcherPanel.swift`, `TabStore.sw
 
 ## Known pitfalls
 
+- Safari may not fire `tabs.onActivated` for ⌘T tabs, and `tabs.get` can fail on the Start Page. Never build the list from events alone (see 03).
 - `SFSafariApplication.dispatchMessage` → `connectNative` delivered nothing in testing (see 02-architecture). Don't use it.
 - In Swift, `notify_post` / `notify_register_dispatch` need `import notify`.
 - Without "Allow on Every Website" access, Safari leaves `title`/`url` empty. The panel then shows "Untitled" rows.

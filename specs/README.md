@@ -10,7 +10,7 @@ The spec is the source of truth. If you rebuild with an AI assistant, give it th
 | [02-architecture.md](02-architecture.md) | Components, data flow, IPC protocol, design decisions and rejected alternatives |
 | [03-safari-extension.md](03-safari-extension.md) | Web extension: manifest, recent-tab tracking, messages, native handler |
 | [04-native-app.md](04-native-app.md) | Menu-bar app: event tap, switcher state machine, tab store, favicons, permissions |
-| [05-ui.md](05-ui.md) | Switcher panel: layout, metrics, colours, type, positioning, mouse |
+| [05-ui.md](05-ui.md) | Switcher and search panels: layout, metrics, colours, type, positioning, mouse |
 | [06-build-and-release.md](06-build-and-release.md) | Bundle layout, Info.plist keys, entitlements, signing, build script, CI |
 | [07-testing.md](07-testing.md) | Acceptance criteria, manual test plan, known pitfalls |
 

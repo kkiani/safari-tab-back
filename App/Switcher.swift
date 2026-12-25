@@ -15,9 +15,9 @@ final class Switcher {
 
     init(store: TabStore) {
         self.store = store
-        store.icons.onUpdate = { [weak self] in
+        store.icons.observe { [weak self] in
             guard let self, self.active else { return }
-            self.panel.render(self.items, selection: self.selection, icons: self.store.icons)
+            self.render()
         }
     }
 
@@ -61,8 +61,12 @@ final class Switcher {
     private func show() {
         pendingShow?.cancel()
         pendingShow = nil
-        panel.render(items, selection: selection, icons: store.icons)
+        render()
         if !panel.isVisible { panel.present() }
+    }
+
+    private func render() {
+        panel.render(items.map { PanelRow(page: $0) }, selection: selection, icons: store.icons)
     }
 
     private func end() {

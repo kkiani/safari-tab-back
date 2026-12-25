@@ -8,17 +8,22 @@ enum Config {
     static let notifyName = "app.ctrltabback.mru"
     static let cmdNotify = "app.ctrltabback.cmd"
     static let maxRows = 6 // current tab + 5 back
+    static let searchEngine = "https://www.google.com/search" // takes ?q=
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let store = TabStore()
     private lazy var switcher = Switcher(store: store)
+    private let bookmarks = Bookmarks()
+    private lazy var palette = Palette(store: store, bookmarks: bookmarks)
     private var tap: KeyTap?
     private var statusItem: NSStatusItem!
     private var trustTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.start()
+        bookmarks.onLoad = { log.notice("\($0, privacy: .public)") }
+        bookmarks.reload()
         setupStatusItem()
         startTap(prompt: true)
     }
@@ -28,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startTap(prompt: Bool) {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         if AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary) {
-            let t = KeyTap(switcher: switcher)
+            let t = KeyTap(switcher: switcher, palette: palette)
             if t.start() { tap = t }
             return
         }
@@ -59,11 +64,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(title)
 
         let trusted = AXIsProcessTrusted() && tap != nil
-        let ax = NSMenuItem(title: trusted ? "Shortcut active (⌃⇥)" : "Grant Accessibility Access…",
+        let ax = NSMenuItem(title: trusted ? "Shortcuts active (⌃⇥, ⌘O, ⌘P)" : "Grant Accessibility Access…",
                             action: trusted ? nil : #selector(openAccessibility), keyEquivalent: "")
         ax.target = self
         ax.isEnabled = !trusted
         menu.addItem(ax)
+        if bookmarks.state == .noAccess {
+            menu.addItem(item("Grant Full Disk Access for Bookmarks…", #selector(openFullDiskAccess)))
+        }
 
         menu.addItem(.separator())
         menu.addItem(item("Safari Extension Settings…", #selector(openExtensionSettings)))
@@ -84,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startTap(prompt: true)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
+
+    @objc private func openFullDiskAccess() { Palette.openFullDiskAccess() }
 
     @objc private func openExtensionSettings() {
         SFSafariApplication.showPreferencesForExtension(withIdentifier: Config.extensionID) { error in
