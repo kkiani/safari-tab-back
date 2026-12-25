@@ -5,7 +5,7 @@ VERSION  := $(shell cat VERSION)
 SOURCES  := $(wildcard App/* Extension/* Extension/Resources/*) scripts/build.sh VERSION
 LSREG    := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-.PHONY: all build test debug universal install run dev zip watch clean
+.PHONY: all build test test-app debug universal install run dev zip watch clean
 
 all: build
 
@@ -18,6 +18,12 @@ $(STAMP): $(SOURCES)
 ## Extension logic against a fake (and deliberately misbehaving) Safari. Needs Node 20+.
 test:
 	@node --test tests/
+
+## Search ranking, address detection and bookmark parsing.
+test-app:
+	@mkdir -p build
+	@swiftc -swift-version 5 -o build/palette-tests App/Page.swift App/PaletteSearch.swift App/Bookmarks.swift tests/palette/main.swift
+	@build/palette-tests
 
 debug:
 	@CONFIG=debug scripts/build.sh

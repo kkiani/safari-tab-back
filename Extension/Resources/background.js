@@ -62,6 +62,8 @@ async function flush() {
     if (head && live.has(head.id)) front(head.id);
 
     // 4. Build the payload from live data, capped per window.
+    //    `tabs` feeds ⌃⇥; `all` (every tab, unvisited ones last) feeds the ⌘O/⌘P panels.
+    const pack = (t) => ({ id: t.id, windowId: t.windowId, title: t.title || "", url: t.url || "", favIconUrl: t.favIconUrl || "" });
     const tabs = [];
     const perWindow = new Map();
     for (const id of order) {
@@ -69,10 +71,15 @@ async function flush() {
       const n = perWindow.get(t.windowId) || 0;
       if (n === SEND) continue;
       perWindow.set(t.windowId, n + 1);
-      tabs.push({ id: t.id, windowId: t.windowId, title: t.title || "", url: t.url || "", favIconUrl: t.favIconUrl || "" });
+      tabs.push(pack(t));
     }
+    const ordered = new Set(order);
+    const rest = [...live.values()]
+      .filter((t) => !ordered.has(t.id))
+      .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    const every = order.map((id) => live.get(id)).concat(rest).map(pack);
 
-    browser.runtime.sendNativeMessage(APP_ID, { type: "mru", tabs }).catch(() => {});
+    browser.runtime.sendNativeMessage(APP_ID, { type: "mru", tabs, all: every }).catch(() => {});
     // Saved with URLs so a restart that reuses tab ids can't restore the wrong tabs.
     const saved = order.map((id) => [id, live.get(id).url || ""]);
     browser.storage.local.set({ order: saved }).catch(() => {});
@@ -92,6 +99,30 @@ function activate(tabId) {
     forget(tabId);
     schedule();
   });
+}
+
+function openTab(url, windowId) {
+  if (!/^https?:\/\//i.test(url)) return dlog("open refused: not http(s)");
+  const create = (props) => browser.tabs.create({ url, active: true, ...props });
+  // The window may have closed in the meantime: fall back to Safari's own choice.
+  create({ windowId }).catch(() => create({})).catch((e) => dlog("open failed: " + e)).then(schedule);
+}
+
+function navigate(tabId, url, windowId) {
+  if (!/^https?:\/\//i.test(url)) return dlog("navigate refused: not http(s)");
+  // The tab may have closed in the meantime: open a new one instead of losing the address.
+  browser.tabs.update(tabId, { url }).catch(() => openTab(url, windowId)).then(schedule);
+}
+
+async function duplicate(tabId) {
+  try {
+    await browser.tabs.duplicate(tabId);
+  } catch (e) { // missing or refused in some Safari versions
+    const t = (await browser.tabs.query({}).catch(() => [])).find((o) => o.id === tabId);
+    if (t && t.url) openTab(t.url, t.windowId);
+    else dlog("duplicate " + tabId + " failed: " + e);
+  }
+  schedule();
 }
 
 // --- events: hints that something changed --------------------------------
@@ -133,10 +164,12 @@ async function poll() {
       await new Promise((r) => setTimeout(r, 500));
       continue;
     }
-    if (cmd && cmd.type === "activate" && cmd.seq > lastSeq) {
-      lastSeq = cmd.seq;
-      activate(Number(cmd.tabId));
-    }
+    if (!cmd || !(cmd.seq > lastSeq)) continue; // timeout or replay
+    lastSeq = cmd.seq;
+    if (cmd.type === "activate") activate(Number(cmd.tabId));
+    else if (cmd.type === "open") openTab(String(cmd.url), Number(cmd.windowId));
+    else if (cmd.type === "navigate") navigate(Number(cmd.tabId), String(cmd.url), Number(cmd.windowId));
+    else if (cmd.type === "duplicate") duplicate(Number(cmd.tabId));
   }
 }
 

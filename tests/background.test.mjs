@@ -16,7 +16,7 @@ function event() {
 
 /** A fake Safari. `quirks` switches on real-world misbehaviour. */
 function fakeSafari({ tabs = [], focusedWindow = 1, saved = {}, quirks = {} } = {}) {
-  const state = { tabs: new Map(), focusedWindow, sent: [], waiters: [], storage: { ...saved } };
+  const state = { tabs: new Map(), focusedWindow, sent: [], sentAll: [], duplicated: [], waiters: [], storage: { ...saved } };
   for (const t of tabs) state.tabs.set(t.id, { incognito: false, title: "", url: "", ...t });
 
   const ev = {
@@ -39,9 +39,10 @@ function fakeSafari({ tabs = [], focusedWindow = 1, saved = {}, quirks = {} } = 
         if (!t) throw new Error("no tab");
         return copy(t);
       },
-      update: async (id, { active }) => {
+      update: async (id, { active, url }) => {
         const t = state.tabs.get(id);
         if (!t) throw new Error("no tab");
+        if (url) t.url = url;
         if (active) {
           for (const o of state.tabs.values()) if (o.windowId === t.windowId) o.active = false;
           t.active = true;
@@ -49,6 +50,18 @@ function fakeSafari({ tabs = [], focusedWindow = 1, saved = {}, quirks = {} } = 
         }
         return copy(t);
       },
+      create: async ({ url, windowId = state.focusedWindow, active }) => {
+        if (![...state.tabs.values()].some((o) => o.windowId === windowId)) throw new Error("no window");
+        const id = Math.max(...state.tabs.keys()) + 1;
+        if (active) for (const o of state.tabs.values()) if (o.windowId === windowId) o.active = false;
+        const t = { id, windowId, active, url, title: "", incognito: false };
+        state.tabs.set(id, t);
+        ev.onCreated.fire(copy(t));
+        return copy(t);
+      },
+      ...(quirks.noDuplicate ? {} : {
+        duplicate: async (id) => { state.duplicated.push(id); },
+      }),
       onActivated: ev.onActivated, onCreated: ev.onCreated, onUpdated: ev.onUpdated,
       onRemoved: ev.onRemoved, onReplaced: ev.onReplaced, onAttached: ev.onAttached, onDetached: ev.onDetached,
     },
@@ -62,6 +75,7 @@ function fakeSafari({ tabs = [], focusedWindow = 1, saved = {}, quirks = {} } = 
     runtime: {
       sendNativeMessage: (_app, msg) => {
         if (msg.type === "mru") state.sent.push(JSON.parse(JSON.stringify(msg.tabs))); // leave the vm realm
+        if (msg.type === "mru") state.sentAll.push(JSON.parse(JSON.stringify(msg.all)));
         if (msg.type === "wait") return new Promise((resolve) => state.waiters.push(resolve));
         return Promise.resolve({ ok: true });
       },
@@ -227,4 +241,66 @@ test("saved order survives a reload, but not when a tab id was reused for anothe
   ] });
   await tick();
   assert.deepEqual(s.list, [2, 1]);
+});
+
+test("`all` lists every tab: visited by recency, then unvisited, never private", async () => {
+  const tabs = [];
+  for (let i = 1; i <= 9; i++) tabs.push(tab(i, 1, i === 9, `https://s${i}.com`, { lastAccessed: i }));
+  tabs.push(tab(20, 1, false, "https://never.com"), tab(21, 1, false, "https://secret.com", { incognito: true }));
+  const s = fakeSafari({ tabs });
+  await tick();
+  assert.deepEqual(s.state.sentAll.at(-1).map((t) => t.id), [9, 8, 7, 6, 5, 4, 3, 2, 1, 20]);
+  assert.equal(s.last.length, 6);
+});
+
+test("an open command creates a tab in the given window, http(s) only", async () => {
+  const s = fakeSafari({ tabs: [tab(1, 1, true, "https://a.com"), tab(2, 2, true, "https://b.com")] });
+  await tick();
+  s.sendCommand({ type: "open", seq: 5, url: "https://new.com/", windowId: 2 });
+  await tick();
+  assert.equal(s.state.tabs.get(3).url, "https://new.com/");
+  assert.equal(s.state.tabs.get(3).windowId, 2);
+  s.sendCommand({ type: "open", seq: 6, url: "javascript:alert(1)", windowId: 2 });
+  await tick();
+  s.sendCommand({ type: "open", seq: 6, url: "https://replayed.com/", windowId: 2 });
+  await tick();
+  assert.equal(s.state.tabs.size, 3);
+});
+
+test("an open command still works when its window is gone", async () => {
+  const s = fakeSafari({ tabs: [tab(1, 1, true, "https://a.com")] });
+  await tick();
+  s.sendCommand({ type: "open", seq: 5, url: "https://new.com/", windowId: 99 });
+  await tick();
+  assert.equal(s.state.tabs.get(2).windowId, 1);
+});
+
+test("a navigate command loads the address in the given tab, or a new one if it closed", async () => {
+  const s = fakeSafari({ tabs: [tab(1, 1, true, "https://a.com")] });
+  await tick();
+  s.sendCommand({ type: "navigate", seq: 5, tabId: 1, windowId: 1, url: "https://new.com/" });
+  await tick();
+  assert.equal(s.state.tabs.get(1).url, "https://new.com/");
+  assert.equal(s.state.tabs.size, 1);
+  s.sendCommand({ type: "navigate", seq: 6, tabId: 1, windowId: 1, url: "javascript:alert(1)" });
+  await tick();
+  assert.equal(s.state.tabs.get(1).url, "https://new.com/");
+  s.sendCommand({ type: "navigate", seq: 7, tabId: 99, windowId: 1, url: "https://other.com/" });
+  await tick();
+  assert.equal(s.state.tabs.get(2).url, "https://other.com/");
+});
+
+test("duplicate uses Safari's API, or opens the same URL when it is missing", async () => {
+  const tabs = [tab(1, 1, true, "https://a.com")];
+  const s = fakeSafari({ tabs });
+  await tick();
+  s.sendCommand({ type: "duplicate", seq: 5, tabId: 1 });
+  await tick();
+  assert.deepEqual(s.state.duplicated, [1]);
+
+  const old = fakeSafari({ tabs, quirks: { noDuplicate: true } });
+  await tick();
+  old.sendCommand({ type: "duplicate", seq: 5, tabId: 1 });
+  await tick();
+  assert.equal(old.state.tabs.get(2).url, "https://a.com");
 });

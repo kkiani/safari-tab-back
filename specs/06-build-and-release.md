@@ -83,6 +83,7 @@ Consequences to document for users:
 | --- | --- |
 | `build` (default) | Incremental: depends on all sources, using a `build/.stamp` file as the target (a target name containing spaces breaks make) |
 | `test` | `node --test tests/` (extension logic against a fake Safari) |
+| `test-app` | Compiles and runs `tests/palette/main.swift` (search ranking, address detection, bookmark parsing) |
 | `debug`, `universal` | Variants |
 | `install` | Kill the running `CtrlTabBack`, `ditto` to `~/Applications`, register it with `lsregister -f -R`, `pluginkit -a <appex>` |
 | `run` / `dev` | install, then `open` |
@@ -95,6 +96,6 @@ Consequences to document for users:
 - Runs on `push` to main, `v*` tags, pull requests and manual trigger. Runner: **`macos-26`**. The older runners' Xcode SDK doesn't have `NSGlassEffectView`, and compilation fails there unless the glass code is guarded by `#if compiler(>=6.2)`.
 - Checkout with full history (`fetch-depth: 0`) so the build number is right.
 - Optional signing: if the secret `MACOS_CERT_P12` (base64) is set, create a temporary keychain, import the certificate with `MACOS_CERT_PASSWORD`, and set the key partition list. (Repository secrets can't be referenced in a step's `if:`, so expose them as a job-level env flag first.)
-- Run `make test` before building.
+- Run `make test` and `make test-app` before building.
 - On a `v*` tag, write the version (without the `v`) into `VERSION`.
 - `make zip` → upload `build/*.zip` as an artifact → on tags, `gh release create <tag> build/*.zip --generate-notes`.

@@ -20,6 +20,9 @@ jobs:
       - name: Test extension logic
         run: make test
 
+      - name: Test search logic
+        run: make test-app
+
       - name: Import signing certificate (optional)
         if: env.HAS_CERT == 'true'
         env:

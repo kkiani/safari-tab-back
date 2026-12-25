@@ -2,7 +2,7 @@ import AppKit
 
 /// Per-host favicon cache: memory → disk → network (fetched ahead of time, never while drawing).
 final class FaviconCache {
-    var onUpdate: (() -> Void)?
+    private var observers: [() -> Void] = []
 
     private var memory: [String: NSImage] = [:]
     private var inflight = Set<String>()
@@ -20,7 +20,10 @@ final class FaviconCache {
         session = URLSession(configuration: cfg)
     }
 
-    func image(for tab: TabInfo) -> NSImage? {
+    /// Called on the main thread whenever a new icon arrives.
+    func observe(_ f: @escaping () -> Void) { observers.append(f) }
+
+    func image(for tab: any Page) -> NSImage? {
         let key = Self.key(tab.host)
         if let img = memory[key] { return img }
         if let img = NSImage(contentsOf: dir.appendingPathComponent(key)) {
@@ -30,11 +33,11 @@ final class FaviconCache {
         return nil
     }
 
-    func prefetch(_ tabs: [TabInfo]) {
+    func prefetch(_ tabs: [any Page]) {
         for tab in tabs { fetch(tab) }
     }
 
-    private func fetch(_ tab: TabInfo) {
+    private func fetch(_ tab: any Page) {
         let key = Self.key(tab.host)
         guard !key.isEmpty, image(for: tab) == nil, !inflight.contains(key), !failed.contains(key),
               let url = URL(string: tab.url), let scheme = url.scheme, scheme.hasPrefix("http"), let host = url.host
@@ -62,7 +65,7 @@ final class FaviconCache {
                 self.inflight.remove(key)
                 self.memory[key] = img
                 try? png.write(to: self.dir.appendingPathComponent(key), options: .atomic)
-                self.onUpdate?()
+                self.observers.forEach { $0() }
             }
         }.resume()
     }

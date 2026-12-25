@@ -38,7 +38,7 @@ Only one flush runs at a time. A flush requested while another is running sets a
 2. **Drop dead IDs**: keep only IDs in `live`.
 3. **Self-heal per window**: for every active tab `t` in `live`, find the first ID in `order` whose live `windowId` is `t.windowId`. If it isn't `t.id`, call `front(t.id)`. (Only windows whose history is wrong get changed, so correct windows keep their order.)
 4. **Front window leads**: if `focused[0]` is in `live`, `front(focused[0].id)`. The app relies on `tabs[0]` being the front window's current tab.
-5. **Build the payload from live data**: walk `order`, skip a tab once its window already has 6, and send `{id, windowId, title, url, favIconUrl}` (missing strings become `""`) with `sendNativeMessage({type:"mru", tabs})`. Ignore send errors.
+5. **Build the payload from live data**: walk `order`, skip a tab once its window already has 6, and send `{id, windowId, title, url, favIconUrl}` (missing strings become `""`) with `sendNativeMessage({type:"mru", tabs, all})`. `all` is every tab in `live`: those in `order` first, then the others by `lastAccessed`, newest first. Ignore send errors.
 6. **Persist**: `storage.local.set({order: [[id, url], …]})`. URLs are saved with IDs so a restart that reuses tab IDs can't restore the wrong tabs.
 7. On any error, log `flush failed: …` through the `log` message.
 
@@ -70,11 +70,14 @@ lastSeq = 0
 forever:
   try cmd = await sendNativeMessage({type:"wait", after:lastSeq})
   catch: log "wait failed: <err>"; sleep 500 ms; continue
-  if cmd.type == "activate" and cmd.seq > lastSeq:
-      lastSeq = cmd.seq
-      activate(cmd.tabId)
+  if not (cmd.seq > lastSeq): continue
+  lastSeq = cmd.seq
+  activate → activate(tabId); open → openTab(url, windowId);
+  navigate → navigate(tabId, url, windowId); duplicate → duplicate(tabId)
 ```
 `activate(tabId)`: `front(tabId)`, `schedule()`, then `tabs.update(tabId, {active:true})`. If that fails, log it, `forget(tabId)`, `schedule()`. Don't focus any window: switching stays inside the front window.
+
+`openTab(url, windowId)`: refuse anything but http(s), then `tabs.create({url, windowId, active:true})`; if that fails, retry without `windowId`. `navigate(tabId, url, windowId)`: same scheme check, then `tabs.update(tabId, {url})`; if the tab is gone, `openTab`. `duplicate(tabId)`: `tabs.duplicate`; if it's missing or fails, `openTab` with the tab's URL.
 
 ## Native handler (`SafariWebExtensionHandler`, Swift, inside the .appex)
 
@@ -84,7 +87,7 @@ forever:
 - The App Group ID comes from the bundle's own Info.plist key `CTBAppGroup`. The folder is found with `FileManager.containerURL(forSecurityApplicationGroupIdentifier:)`.
 
 Messages:
-- `mru`: create the folder if needed, write `{"tabs": tabs}` to `mru.json` atomically, `notify_post("app.ctrltabback.mru")`, reply `{ok:true}`.
+- `mru`: create the folder if needed, write `{"tabs": all}` to `tabs.json`, then `{"tabs": tabs}` to `mru.json` atomically, `notify_post("app.ctrltabback.mru")`, reply `{ok:true}`.
 - `log`: `Logger(subsystem:"app.ctrltabback", category:"extension").notice("js: \(text, privacy: .public)")`, reply `{ok:true}`.
 - `wait`: create a **Waiter** object:
   - All waiter work runs on one serial `DispatchQueue`. Each waiter keeps itself alive in a static dictionary until it finishes.

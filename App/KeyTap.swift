@@ -1,24 +1,27 @@
 import AppKit
 
 /// Global key interception, active only while Safari is frontmost.
+/// ⌘O / ⌘P toggle the search panels, which then receive typing themselves (they hold the keyboard).
 /// ⌃⇥ / ⌃⇧⇥ open/cycle, ↑↓ or j/k navigate, ↵ open, esc close, releasing ⌃ opens the selection.
 final class KeyTap {
     private enum Key {
         static let tab: Int64 = 48, ret: Int64 = 36, enter: Int64 = 76, esc: Int64 = 53
         static let up: Int64 = 126, down: Int64 = 125
-        static let j: Int64 = 38, k: Int64 = 40 // physical keys, so they work in any input language
+        static let j: Int64 = 38, k: Int64 = 40, o: Int64 = 31, p: Int64 = 35 // physical keys, so they work in any input language
     }
 
     private static let safariIDs: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview"]
 
     private let switcher: Switcher
+    private let palette: Palette
     private var tap: CFMachPort?
     private var safariFront = false
     private var swallowedDown = Set<Int64>()
 
-    init(switcher: Switcher) {
+    init(switcher: Switcher, palette: Palette) {
         self.switcher = switcher
-        safariFront = Self.isSafari(NSWorkspace.shared.frontmostApplication)
+        self.palette = palette
+        safariFront = Self.isSafariFrontmost
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -26,8 +29,11 @@ final class KeyTap {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self.safariFront = Self.isSafari(app)
             if !self.safariFront, self.switcher.active { self.switcher.cancel() }
+            if !self.safariFront { self.palette.close() }
         }
     }
+
+    static var isSafariFrontmost: Bool { isSafari(NSWorkspace.shared.frontmostApplication) }
 
     private static func isSafari(_ app: NSRunningApplication?) -> Bool {
         app?.bundleIdentifier.map(safariIDs.contains) ?? false
@@ -54,7 +60,7 @@ final class KeyTap {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return pass
         }
-        guard safariFront else { return pass }
+        guard safariFront, event.getIntegerValueField(.eventSourceUserData) != Keystroke.marker else { return pass }
 
         let flags = event.flags
         switch type {
@@ -65,9 +71,20 @@ final class KeyTap {
         case .keyDown:
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             if code == Key.tab, flags.contains(.maskControl) {
+                palette.close()
                 let back = flags.contains(.maskShift)
                 if switcher.active { switcher.move(back ? -1 : 1) }
                 else if !switcher.begin(reverse: back) { return pass } // nothing to go back to
+                swallowedDown.insert(code)
+                return nil
+            }
+            if !switcher.active, code == Key.o || code == Key.p,
+               flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]) == .maskCommand {
+                let mode: Palette.Mode = code == Key.o ? .tabs : .commands
+                guard palette.canOpen(mode) else { return pass }
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                    DispatchQueue.main.async { [palette] in palette.toggle(mode) } // keep this callback fast
+                }
                 swallowedDown.insert(code)
                 return nil
             }
