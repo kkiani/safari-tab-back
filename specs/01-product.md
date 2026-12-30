@@ -43,8 +43,8 @@ Rules:
 
 - Only ⌘ alone counts (⇧⌘P etc. reach Safari). The same shortcut again closes the panel; the other one changes mode and clears the query.
 - ↑/↓ and ⌃P/⌃N move (wrapping), ↵ or a click commits, esc closes. Clicking elsewhere or leaving Safari closes. ⌃⇥ closes the panel and starts the switcher. j/k are ordinary letters here.
-- Choosing a tab switches to it; the current tab does nothing. Bookmarks whose URL is already open in the window are left out, since the tab itself is listed.
-- Commands: New Tab ⌘T, New Window ⌘N, New Private Window ⇧⌘N, Toggle Sidebar ⇧⌘L, Close Tab ⌘W, Reopen Last Closed Tab ⇧⌘T, Duplicate Tab, Copy Page Address, Reload Page ⌘R, Print…, Open File…. Duplicate and Copy are hidden when the current tab isn't a web page.
+- Choosing a tab switches to it; the current tab does nothing. Bookmarks are listed even when their page is open (so a new one shows up at once); choosing one of those switches to its tab.
+- Commands: New Tab ⌘T, New Window ⌘N, New Private Window ⇧⌘N, Toggle Sidebar ⇧⌘L, Close Tab ⌘W, Reopen Last Closed Tab ⇧⌘T, Duplicate Tab, Copy Page Address, Reload Page ⌘R, Add Bookmark… ⌘D, Show Bookmarks ⌃⌘1, Print…, Open File…. Duplicate, Copy and Add Bookmark are hidden when the current tab isn't a web page.
 - With no tab data (extension off), ⌘O passes through to Safari.
 - Bookmarks come from every folder (not the Reading List), each URL once, Favorites first.
 - At most 50 matches. "Search for" comes after them but never below the 8th row, so it's always visible. "Open" comes first, or second when a tab with exactly that address (ignoring scheme, `www.` and a trailing `/`) is open.

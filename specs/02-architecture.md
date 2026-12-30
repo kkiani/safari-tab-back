@@ -122,6 +122,9 @@ Messages from the script to the handler (`browser.runtime.sendNativeMessage(APP_
 ### Why commands are sent as keystrokes
 - Safari's extension API has no private window, sidebar, reopen or print. Sending Safari its own shortcut with `CGEvent.postToPid` needs only the Accessibility access the app already has, whereas AppleScript needs Automation access. The events carry a marker in `eventSourceUserData` so the tap doesn't catch the app's own ⌘P and ⌘O. The limit: a shortcut remapped in System Settings won't work from the list.
 
+### Why there is no Remove Bookmark command
+- Safari has no menu item, shortcut, AppleScript command or extension API that deletes a bookmark. Writing `Bookmarks.plist` is rejected: Safari keeps its own copy while running and syncs with iCloud, so an outside edit could be lost or damage bookmarks.
+
 ### Why bookmarks need Full Disk Access
 - Safari doesn't offer extensions the `bookmarks` API, and macOS protects `~/Library/Safari/Bookmarks.plist`. Reading it is optional: without access, everything else works.
 

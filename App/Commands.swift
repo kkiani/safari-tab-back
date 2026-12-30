@@ -4,6 +4,7 @@ import AppKit
 struct Command {
     enum Effect {
         case keystroke(CGKeyCode, CGEventFlags) // one of Safari's own shortcuts
+        case addBookmark
         case duplicateTab
         case copyAddress
     }
@@ -26,6 +27,9 @@ struct Command {
         Command(title: "Duplicate Tab", symbol: "plus.square.on.square", effect: .duplicateTab),
         Command(title: "Copy Page Address", symbol: "link", effect: .copyAddress),
         Command(title: "Reload Page", symbol: "arrow.clockwise", shortcut: "⌘R", effect: .keystroke(15, .maskCommand)),
+        Command(title: "Add Bookmark…", symbol: "bookmark", shortcut: "⌘D", effect: .addBookmark),
+        Command(title: "Show Bookmarks", symbol: "book", shortcut: "⌃⌘1",
+                effect: .keystroke(18, [.maskCommand, .maskControl])),
         // No shortcut shown: ⌘P and ⌘O open our own panels now.
         Command(title: "Print…", symbol: "printer", effect: .keystroke(35, .maskCommand)),
         Command(title: "Open File…", symbol: "folder", effect: .keystroke(31, .maskCommand)),

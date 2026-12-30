@@ -16,7 +16,7 @@ Press **⌃⇥** in Safari to jump back to the tab you were on before, within th
 ## Search: ⌘O and ⌘P
 
 - **⌘O** works like an address bar. It opens with the current page's address selected, ready to copy or type over, and searches the current window's tabs and all your bookmarks. ↵ switches to a tab, or loads a bookmark, address or Google search **in the current tab**.
-- **⌘P** does the same, but opens pages **in a new tab**, and also lists actions (new tab, new private window, close, reopen, duplicate, copy address, …) and your Favorites.
+- **⌘P** does the same, but opens pages **in a new tab**, and also lists actions (new tab, new private window, close, reopen, duplicate, copy address, add or show bookmarks, …) and your Favorites.
 
 ↑ ↓ (or ⌃N ⌃P) move, ↵ or a click opens, esc closes, and pressing the same shortcut again closes too.
 
