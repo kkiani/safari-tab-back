@@ -20,7 +20,7 @@
 15. ⌘O lists every tab of the front window, including never-visited ones. ↵ on an empty query returns to the previous tab.
 16. ⌘O opens with the current URL selected. A typed address, search or bookmark loads in the current tab; the same from ⌘P opens a new tab.
 17. Every ⌘P command works. Print… and Open File… show Safari's dialogs and don't reopen the panel.
-18. With Full Disk Access, both panels find bookmarks from any folder and ⌘P lists Favorites. Without it, both show the "Grant access" row. No lines appear around the panel's corners at any size.
+18. With Full Disk Access, both panels find bookmarks from any folder and ⌘P lists Favorites. Bookmarking the current page (⌘D or Add Bookmark…) makes it searchable without restarting Safari or closing the tab. Without it, both show the "Grant access" row. No lines appear around the panel's corners at any size.
 19. Input methods, paste and Persian text work in the search field. Outside Safari, ⌘O and ⌘P are untouched.
 
 ## Automated tests (`make test`, `make test-app`)

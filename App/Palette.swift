@@ -91,16 +91,15 @@ final class Palette {
             let commands = Command.all.filter {
                 switch $0.effect {
                 case .keystroke: return true
-                case .duplicateTab, .copyAddress: return hasPage
+                case .addBookmark, .duplicateTab, .copyAddress: return hasPage
                 }
             }
             pool = commands.map(Entry.command) + pool
             stacks = commands.map { .init(title: $0.title) } + stacks
         }
         blankCount = pool.count
-        // Pages that are already open are listed as tabs. Favorites come first in `items`.
-        let open = Set(tabs.map(\.url))
-        for (b, text) in bookmarks.items where !open.contains(b.url) {
+        // Favorites come first in `items`. Open pages stay listed, so a bookmark shows up as soon as it's added.
+        for (b, text) in bookmarks.items {
             pool.append(.bookmark(b))
             stacks.append(text)
             if mode == .commands, b.isFavorite { blankCount = pool.count }
@@ -149,6 +148,7 @@ final class Palette {
         case .tab(let t):
             return PanelRow(page: t, hint: t.id == tabs.first?.id ? "Current Tab" : "Switch to Tab")
         case .bookmark(let b):
+            if let tab = openTab(b) { return PanelRow(page: b, hint: tab.id == tabs.first?.id ? "Current Tab" : "Switch to Tab") }
             return PanelRow(page: b, hint: b.isFavorite ? "Open Favorite" : "Open Bookmark")
         case .open(let u):
             return PanelRow(icon: .symbol("arrow.up.right"), title: "Open \(u.absoluteString)", hint: mode == .tabs ? "Current Tab" : "New Tab")
@@ -189,11 +189,13 @@ final class Palette {
         switch entry {
         case .command(let c): run(c, current: current)
         case .tab(let t): switchTo(t)
-        case .bookmark(let b): load(b.url)
+        case .bookmark(let b): if let tab = openTab(b) { switchTo(tab) } else { load(b.url) }
         case .open(let url), .search(_, let url): load(url.absoluteString)
         case .grantAccess: Self.openFullDiskAccess()
         }
     }
+
+    private func openTab(_ bookmark: Bookmark) -> TabInfo? { tabs.first { $0.url == bookmark.url } }
 
     private func switchTo(_ tab: TabInfo) {
         if tab.id != tabs.first?.id { store.activate(tab) }
@@ -205,10 +207,8 @@ final class Palette {
 
     private func run(_ command: Command, current: TabInfo?) {
         switch command.effect {
-        case .keystroke(let key, let flags):
-            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, KeyTap.isSafariFrontmost else { return }
-            // Give the keyboard a moment to return to Safari's window.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { Keystroke.send(key, flags, to: pid) }
+        case .keystroke(let key, let flags): press(key, flags)
+        case .addBookmark: press(2, .maskCommand)
         case .duplicateTab:
             if let current { store.duplicate(current) }
         case .copyAddress:
@@ -216,6 +216,12 @@ final class Palette {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(current.url, forType: .string)
         }
+    }
+
+    private func press(_ key: CGKeyCode, _ flags: CGEventFlags) {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, KeyTap.isSafariFrontmost else { return }
+        // Give the keyboard a moment to return to Safari's window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { Keystroke.send(key, flags, to: pid) }
     }
 
     static func openFullDiskAccess() {
